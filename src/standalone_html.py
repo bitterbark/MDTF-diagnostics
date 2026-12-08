@@ -34,8 +34,8 @@ import types
 import yaml
 
 from src import util
-from src import output_manager, verify_links
-from src.util import json_utils
+from src import environment_manager, output_manager, verify_links
+from src.util import json_utils, path_utils
 
 _log = logging.getLogger(__name__)
 
@@ -233,13 +233,46 @@ def load_run_settings(pod_name: str, pod_code_dir: str,
     return s
 
 
-def make_pod_work_dirs(pod_work_dir: str):
-    """Create the framework's standard POD output layout
-    (``model/{PS,netCDF}``, ``obs/{PS,netCDF}``) under *pod_work_dir*.
+def pod_paths(pod_name: str, work_dir: str, pod_code_dir: str = None,
+              obs_data: str = "") -> path_utils.PodPathManager:
+    """The framework's :class:`~src.util.path_utils.PodPathManager` for a POD
+    whose output goes in ``<work_dir>/<pod_name>``. Creating it creates the
+    framework's POD output layout (``model/{PS,netCDF}``, ``obs/{PS,netCDF}``).
+
+    *work_dir* is the run's ``MDTF_output`` directory (it must contain
+    ``MDTF_output`` in its path, or the path manager would add another level).
+    It is used as it is: no new version is made here (see :func:`load_run_settings`).
+    *pod_code_dir* replaces the path manager's ``diagnostics/<pod_name>`` in
+    this checkout. Without *obs_data*, ``POD_OBS_DATA`` is a directory that
+    does not exist, so that searches for obs files find nothing.
     """
-    for sub in ('model', 'obs'):
-        for sub2 in ('PS', 'netCDF'):
-            os.makedirs(os.path.join(pod_work_dir, sub, sub2), exist_ok=True)
+    work_dir = os.path.abspath(work_dir)
+    if 'MDTF_output' not in work_dir:
+        raise ValueError(f"Output directory {work_dir} must contain 'MDTF_output' in its path.")
+    no_obs = os.path.join(work_dir, pod_name, '_no_obs_data_')
+    obs_data = os.path.abspath(obs_data) if obs_data else ''
+    config = util.NameSpace.fromDict({
+        'CODE_ROOT': repo_root(),
+        'WORK_DIR': work_dir,
+        'OUTPUT_DIR': work_dir,
+        # the path manager needs a value here; POD_OBS_DATA is set below
+        'OBS_DATA_ROOT': os.path.dirname(obs_data) if obs_data else no_obs,
+    })
+    paths = path_utils.PodPathManager(pod_name, config, new_work_dir=False)
+    if pod_code_dir:
+        paths.POD_CODE_DIR = os.path.abspath(pod_code_dir)
+    paths.POD_OBS_DATA = obs_data or no_obs
+    return paths
+
+
+def make_pod_work_dirs(pod_work_dir: str) -> path_utils.PodPathManager:
+    """Create the framework's standard POD output layout
+    (``model/{PS,netCDF}``, ``obs/{PS,netCDF}``) under *pod_work_dir*
+    (``<work_dir>/<pod_name>``), with the framework's path manager
+    (see :func:`pod_paths`). Returns the path manager.
+    """
+    pod_work_dir = os.path.abspath(pod_work_dir).rstrip(os.sep)
+    return pod_paths(os.path.basename(pod_work_dir), os.path.dirname(pod_work_dir))
 
 
 # ---------------------------------------------------------------------------
@@ -283,37 +316,32 @@ def make_standalone_pod_page(pod_name: str, pod_code_dir: str, work_dir: str,
     log = _get_logger(log)
     pod_code_dir = os.path.abspath(pod_code_dir)
     work_dir = os.path.abspath(work_dir)
-    pod_work_dir = os.path.join(work_dir, pod_name)
-    make_pod_work_dirs(pod_work_dir)
+    # framework path manager; also creates the POD's output layout
+    paths = pod_paths(pod_name, work_dir, pod_code_dir=pod_code_dir, obs_data=obs_data)
 
     settings_block = dict(settings.get('settings', settings))
-    env = {str(k): str(v) for k, v in (settings_block.get('pod_env_vars') or {}).items()}
-    env.update({
-        'POD_HOME': pod_code_dir,
-        'OBS_DATA': obs_data or "",
-        'WORK_DIR': pod_work_dir,
-        'DATADIR': pod_work_dir,
-        'DATE_TIME': datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
-    })
-    if extra_env:
-        env.update({str(k): str(v) for k, v in extra_env.items()})
-
     pod = types.SimpleNamespace(
         name=pod_name,
         full_name=f"<{pod_name}>",
         driver=driver or "",
         pod_settings=settings_block,
-        pod_env_vars=env,
+        pod_env_vars={str(k): str(v)
+                      for k, v in (settings_block.get('pod_env_vars') or {}).items()},
         multicase_dict={'CASE_LIST': case_list},
-        paths=types.SimpleNamespace(
-            POD_CODE_DIR=pod_code_dir,
-            POD_WORK_DIR=pod_work_dir,
-            # find_files on a missing dir just finds nothing
-            POD_OBS_DATA=obs_data or os.path.join(pod_work_dir, '_no_obs_data_'),
-        ),
+        paths=paths,
         log=log,
         failed=False,
     )
+    # POD_HOME, OBS_DATA, WORK_DIR and DATADIR, set as the framework sets them
+    # (no cases: those only add per-variable settings from the framework's data request)
+    environment_manager.SubprocessRuntimePODWrapper(pod).set_pod_env_vars(pod, {})
+    pod.pod_env_vars.update({
+        # the framework's OBS_DATA is the path manager's; keep it empty without obs data
+        'OBS_DATA': obs_data or "",
+        'DATE_TIME': datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+    })
+    if extra_env:
+        pod.pod_env_vars.update({str(k): str(v) for k, v in extra_env.items()})
 
     om = output_manager.HTMLPodOutputManager(
         pod, {'save_ps': save_ps, 'save_pp_data': True},
@@ -422,16 +450,20 @@ def open_catalog_var(catalog: str, case_name: str, var_settings: dict,
     Variable names: with *var*, the POD variable translated to the case's
     convention by :func:`translate_pod_var`, the catalog's ``variable_id`` is
     the translated name (e.g. ``Z500``), or else the full field it is a slice
-    of (e.g. ``Z3``); the data are then converted to the POD's units and
-    coordinate names with the framework's preprocessor functions
-    (``ConvertUnitsFunction``, ``RenameVariablesFunction``). Without *var*,
-    *names* (e.g. ``['Z500', 'zg']``) restricts ``variable_id`` and the
-    first name that is found is used; with neither, the first variable found.
+    of (e.g. ``Z3``); the data are then processed with the framework's
+    preprocessor functions, in the framework's order: units converted to the
+    POD's (``ConvertUnitsFunction``), the POD's level taken from a full field
+    (``ExtractLevelFunction``) and coordinates renamed to the POD's names
+    (``RenameVariablesFunction``). Without *var*, *names* (e.g.
+    ``['Z500', 'zg']``) restricts ``variable_id`` and the first name that is
+    found is used; with neither, the first variable found.
 
-    If the variable has a vertical dimension and *level* (hPa) is given (default:
-    the varlist entry's ``scalar_coordinates`` lev), that level is selected.
-    The variable is renamed to *out_name* (default: the POD's variable name
-    when *var* is given).
+    Without *var*, if the variable has a vertical dimension and *level* (hPa)
+    is given (default: the varlist entry's ``scalar_coordinates`` lev), the
+    nearest level is selected. With *var*, the level is the POD's (*level* is
+    not used). Fields on model (hybrid) levels are refused in both cases:
+    stand-alone runs do not interpolate. The variable is renamed to
+    *out_name* (default: the POD's variable name when *var* is given).
 
     Returns:
         (xarray.Dataset with the variable renamed to *out_name*, list of files)
@@ -480,16 +512,22 @@ def open_catalog_var(catalog: str, case_name: str, var_settings: dict,
                 f"{z.attrs.get('long_name', '')}), not pressure levels; {level} hPa needs "
                 f"vertical interpolation, which stand-alone runs do not do. Add the "
                 f"pressure-level field to the catalog or run with the MDTF framework.")
-        lev = float(level) * (100. if float(z.max()) > 2000. else 1.)   # Pa or hPa coordinate
-        ds = ds.sel({zdims[0]: lev}, method='nearest').drop_vars(zdims[0], errors='ignore')
+        if var is None:
+            lev = float(level) * (100. if float(z.max()) > 2000. else 1.)   # Pa or hPa coordinate
+            ds = ds.sel({zdims[0]: lev}, method='nearest').drop_vars(zdims[0], errors='ignore')
 
     if var is not None:
-        # The framework's preprocessing steps for units and coordinate names
-        from src.preprocessor import ConvertUnitsFunction, RenameVariablesFunction
+        # The framework's preprocessing steps, in the framework's order
+        # (MDTFPreprocessorBase._functions)
+        from src.preprocessor import (ConvertUnitsFunction, ExtractLevelFunction,
+                                      RenameVariablesFunction)
         tv = var.translation
         if var_id != tv.name:
             ds = ds.rename({var_id: tv.name})
         ds = ConvertUnitsFunction().execute(var, ds)
+        # takes the POD's level if the data have a vertical axis; then renames
+        # the variable to the POD's name and sets tv.name to it
+        ds = ExtractLevelFunction().execute(var, ds)
         ds = RenameVariablesFunction().execute(var, ds)
         var_id = tv.name
     if out_name and out_name != var_id:
@@ -588,13 +626,8 @@ def make_standalone_output(run, settings: dict = None, driver: str = "",
         os.remove(index)
     util.append_html_template(os.path.join(html_dir, 'mdtf_header.html'), index, tdict)
     with io.open(index, 'a', encoding='utf-8') as f:
-        f.write("<TABLE><TR><TD style='font-weight:bold'>Case Settings\n        ")
-        for case_name, case in run.case_list.items():
-            f.write(util._DoubleBraceTemplate("""
-        <TR><TD align=left>{{CASENAME}}\n
-        <TR><TD align=left>Date Range: {{startdate}} - {{enddate}}\n
-        <TR><TD align=left>Data Convention: {{convention}}\n
-        """).safe_substitute({str(k): str(v) for k, v in case.items()}))
+        # the framework's case settings table (the method does not use its instance)
+        output_manager.HTMLOutputManager.append_case_info_html(None, run.case_list, f)
     util.append_html_template(os.path.join(html_dir, 'pod_result_snippet.html'), index, tdict)
     util.append_html_template(os.path.join(html_dir, 'mdtf_footer.html'), index, tdict)
     print("Wrote", index)
@@ -604,19 +637,29 @@ def make_standalone_output(run, settings: dict = None, driver: str = "",
     if make_tar and os.environ.get(DEFER_TAR_ENV):
         print("Tar file will be made by the runner after the notebook finishes.")
     elif make_tar:
-        print("Wrote", make_output_tar(out_dir))
+        print("Wrote", make_output_tar(out_dir, overwrite=run.runtime_cfg.get('overwrite', False),
+                                       log=log))
     return index
 
 
-def make_output_tar(out_dir: str) -> str:
-    """``<out_dir>.tar`` (gzip), made with the same command as the framework's
-    HTMLOutputManager.make_tar_file.
+def make_output_tar(out_dir: str, overwrite: bool = False, log=None) -> str:
+    """``<out_dir>.tar`` (gzip), made by the framework's
+    :meth:`~src.output_manager.HTMLOutputManager.make_tar_file`. As in the
+    framework, an existing tar file gets a new version (``.v1`` ...) unless
+    *overwrite* (the runtime config's ``overwrite``).
+
+    Returns:
+        Path of the tar file.
     """
-    out_dir = out_dir.rstrip(os.sep)
-    out_path = out_dir + '.tar'
-    tar_flags = ' '.join(f"--exclude=.{s}" for s in ('netCDF', 'nc', 'ps', 'PS', 'eps'))
-    util.run_shell_command([f'tar {tar_flags} -czf {out_path} -C {out_dir} .'])
-    return out_path
+    out_dir = os.path.abspath(out_dir).rstrip(os.sep)
+    # stand-in for the framework's output manager: the attributes make_tar_file uses
+    om = types.SimpleNamespace(
+        WORK_DIR=out_dir,
+        _tarball_file_path=out_dir + '.tar',
+        file_overwrite=bool(overwrite),
+        obj=types.SimpleNamespace(log=_get_logger(log), full_name=os.path.basename(out_dir)),
+    )
+    return output_manager.HTMLOutputManager.make_tar_file(om)
 
 
 # ---------------------------------------------------------------------------
@@ -761,7 +804,8 @@ def run_notebook(notebook: str, config: str, settings: str = None,
     print("Running:", ' '.join(cmd))
     subprocess.run(cmd, cwd=pod_code_dir, env=env, check=True)
     if run.runtime_cfg.get('make_variab_tar', False):
-        print("Wrote", make_output_tar(run.work_dir))
+        print("Wrote", make_output_tar(run.work_dir,
+                                       overwrite=run.runtime_cfg.get('overwrite', False)))
     print("Output:", os.path.join(run.work_dir, 'index.html'))
     return run.work_dir
 

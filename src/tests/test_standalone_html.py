@@ -30,8 +30,10 @@ What is NOT tested here
 - A full notebook run on real data: that needs model and observational data
   (on NCAR GLADE for the blocking POD) and is checked by hand with a headless
   run, see ``diagnostics/blocking_neale_nb/input_blocking_neale_nb.yml``.
-- Building the html pages, which needs the html templates and a POD
-  directory; it is covered by the headless runs.
+- The look of the html pages and the figures on them. The tests only check
+  that the template values and the case table are filled in
+  (``TestOutputLayout``); the pages themselves are checked by eye after a
+  headless run.
 
 How the tests work
 ------------------
@@ -356,6 +358,83 @@ class TestOutputLayout(TempDirTestCase):
         with tarfile.open(tar) as t:
             names = [os.path.normpath(n) for n in t.getnames()]
         self.assertIn(os.path.join(POD, 'page.html'), names)
+
+    def test_make_output_tar_keeps_earlier_tar(self):
+        """As in the framework, an existing tar file is kept unless overwrite is
+        set: the next one is MDTF_output.v1.tar."""
+        out_dir = os.path.join(self.tmp, 'MDTF_output')
+        os.makedirs(out_dir)
+        first = sh.make_output_tar(out_dir)
+        self.assertEqual(sh.make_output_tar(out_dir), os.path.join(self.tmp, 'MDTF_output.v1.tar'))
+        self.assertEqual(sh.make_output_tar(out_dir, overwrite=True), first)
+
+    def test_pod_paths(self):
+        """pod_paths() gives the framework's path manager for the POD: the same
+        paths a framework run would use, with the POD code directory given, and
+        the framework's output folders created."""
+        work_dir = os.path.join(self.tmp, 'MDTF_output')
+        code_dir = os.path.join(self.tmp, 'my_pod_code')
+        obs = os.path.join(self.tmp, 'obs_data', POD)
+        paths = sh.pod_paths(POD, work_dir, pod_code_dir=code_dir, obs_data=obs)
+        self.assertEqual(paths.POD_WORK_DIR, os.path.join(work_dir, POD))
+        self.assertEqual(paths.POD_CODE_DIR, code_dir)
+        self.assertEqual(paths.POD_OBS_DATA, obs)
+        self.assertTrue(os.path.isdir(os.path.join(work_dir, POD, 'model', 'netCDF')))
+        # without obs data: a folder that does not exist, so obs file searches find nothing
+        paths = sh.pod_paths(POD, work_dir)
+        self.assertFalse(os.path.exists(paths.POD_OBS_DATA))
+
+    def test_pod_paths_needs_mdtf_output(self):
+        """The output folder must be an MDTF_output folder; otherwise the
+        framework's path manager would add another MDTF_output level and the
+        output would go somewhere the notebook does not expect."""
+        with self.assertRaises(ValueError):
+            sh.pod_paths(POD, self.tmp)
+
+    def make_pod_code_dir(self):
+        """A POD code folder with an html template that shows the template
+        values the framework fills in."""
+        code_dir = os.path.join(self.tmp, POD)
+        os.makedirs(code_dir)
+        with io.open(os.path.join(code_dir, POD + '.html'), 'w') as f:
+            f.write("<html><body>\n"
+                    "POD_HOME=[{{POD_HOME}}]\nOBS_DATA=[{{OBS_DATA}}]\n"
+                    "WORK_DIR=[{{WORK_DIR}}]\nDATADIR=[{{DATADIR}}]\n"
+                    "MY_SEASON=[{{MY_SEASON}}]\n</body></html>\n")
+        return code_dir
+
+    def test_pod_page_template_values(self):
+        """The POD page is made from the POD's html template with the values the
+        framework would fill in: POD_HOME, WORK_DIR, DATADIR, the POD's
+        pod_env_vars, and OBS_DATA empty when the POD has no obs data (not
+        a made-up path)."""
+        code_dir = self.make_pod_code_dir()
+        work_dir = os.path.join(self.tmp, 'MDTF_output')
+        page = sh.make_standalone_pod_page(POD, code_dir, work_dir,
+                                           sh.parse_pod_settings(POD_SETTINGS_TEXT), {},
+                                           verify_links_flag=False)
+        self.assertEqual(page, os.path.join(work_dir, POD, POD + '.html'))
+        with io.open(page) as f:
+            html = f.read()
+        pod_dir = os.path.join(work_dir, POD)
+        for line in (f'POD_HOME=[{code_dir}]', 'OBS_DATA=[]', f'WORK_DIR=[{pod_dir}]',
+                     f'DATADIR=[{pod_dir}]', 'MY_SEASON=[DJF]'):
+            self.assertIn(line, html)
+
+    def test_index_page_case_table(self):
+        """index.html lists each case with its dates and naming convention, as
+        on a framework run's index page."""
+        code_dir = self.make_pod_code_dir()
+        with clean_env():
+            run = sh.load_run_settings(POD, code_dir, runtime_yml_text=self.runtime_yml(),
+                                       pod_settings_text=POD_SETTINGS_TEXT)
+        with mock.patch('builtins.print'):
+            index = sh.make_standalone_output(run, make_tar=False)
+        with io.open(index) as f:
+            html = f.read()
+        self.assertIn('test_case_A', html)
+        self.assertIn('Date Range: 00010101000000 - 00021231000000', html)
+        self.assertIn('Data Convention: CESM', html)
 
     def test_export_run_settings(self):
         """The export cell writes the notebook's settings as files that repeat
