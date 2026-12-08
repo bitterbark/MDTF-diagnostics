@@ -351,8 +351,9 @@ Code Overview
 - ``blocking_main.ipynb``: the driver notebook. Sections:
 
   1. Settings: the ``runtime_yml`` (runtime config) and ``pod_settings_jsonc``
-     (POD settings) text cells, ``standalone_html.load_run_settings`` (works
-     out the run mode and the settings), and the export cell.
+     (POD settings) text cells, ``standalone_html.setup_run`` (works out the
+     run mode and the settings, makes the output folders and prints them),
+     and the export cell.
   2. Load model data: the framework's ``MODEL_DATA_PATH`` file in a framework
      run, otherwise ``standalone_html.open_catalog_var`` (intake-esm).
   3. Diagnostics computation: ``blocking_utils.ens_setup`` builds the

@@ -26,6 +26,7 @@ the notebook's settings text out as files so the run can be repeated in batch.
 import os
 import sys
 import io
+import json
 import re
 import shutil
 import logging
@@ -231,6 +232,51 @@ def load_run_settings(pod_name: str, pod_code_dir: str,
         s.obs_data = os.path.join(obs_root, pod_name) if obs_root else ''
         s.catalog = s.runtime_cfg.get('DATA_CATALOG', '')
     return s
+
+
+def setup_run(pod_name: str, pod_code_dir: str, runtime_yml_text: str = None,
+              pod_settings_text: str = None, show: bool = True) -> types.SimpleNamespace:
+    """Resolve a notebook POD's run settings for the current run mode, make its
+    output folders and (by default) print what will be used. Called at the
+    start of the notebook, in any run mode.
+
+    Wraps :func:`load_run_settings` (see there for the run modes and where the
+    settings come from) and adds, to the namespace it returns:
+
+    - ``start_year``, ``end_year``: years of the first case's ``startdate`` and
+      ``enddate`` (all cases are assumed to cover the same period);
+    - ``fig_dir``: ``<pod_work_dir>/model``, where the framework expects the
+      POD's figures;
+    - ``fout_dir``: ``<pod_work_dir>/model/netCDF``, for the POD's netCDF output.
+
+    The POD's output folders are created with :func:`make_pod_work_dirs`.
+
+    Args:
+        pod_name: Short name of the POD (its code directory name).
+        pod_code_dir: The POD's code directory.
+        runtime_yml_text: Runtime config text from the notebook (interactive mode).
+        pod_settings_text: POD settings text from the notebook (interactive mode).
+        show: Print the run mode, the runtime config, the POD's pod_env_vars,
+            the case years and the output folders.
+
+    Returns:
+        The namespace from :func:`load_run_settings`, with the attributes above.
+    """
+    run = load_run_settings(pod_name, pod_code_dir, runtime_yml_text=runtime_yml_text,
+                            pod_settings_text=pod_settings_text)
+    first_case = next(iter(run.runtime_cfg['case_list'].values()))
+    run.start_year = year_of(first_case['startdate'])
+    run.end_year = year_of(first_case['enddate'])
+    make_pod_work_dirs(run.pod_work_dir)
+    run.fig_dir = os.path.join(run.pod_work_dir, 'model')
+    run.fout_dir = os.path.join(run.pod_work_dir, 'model', 'netCDF')
+    if show:
+        print(f"Run mode: {run.mode}\n")
+        print(yaml.dump(run.runtime_cfg, sort_keys=False))
+        print(json.dumps(run.pod_env_vars, indent=2))
+        print(f"Case years {run.start_year}-{run.end_year}")
+        print(f"Figures -> {run.fig_dir}\nnetCDF  -> {run.fout_dir}")
+    return run
 
 
 def pod_paths(pod_name: str, work_dir: str, pod_code_dir: str = None,

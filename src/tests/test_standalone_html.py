@@ -292,6 +292,20 @@ class TestLoadRunSettings(TempDirTestCase):
         self.assertEqual(run.pod_env_vars, {'MY_SEASON': 'DJF', 'MY_FLAG': 'True'})
         self.assertEqual(run.case_list['test_case_A']['FIRSTYR'], '0001')
 
+    def test_setup_run(self):
+        """setup_run(), called by the notebook's "Resolve the run settings"
+        cell, adds the case years and the figure and netCDF folders to the run
+        settings, creates the folders, and prints nothing when show=False."""
+        with clean_env(), mock.patch('builtins.print') as printed:
+            run = sh.setup_run(POD, self.tmp, runtime_yml_text=self.runtime_yml(),
+                               pod_settings_text=POD_SETTINGS_TEXT, show=False)
+        printed.assert_not_called()
+        self.assertEqual((run.start_year, run.end_year), ('0001', '0002'))
+        self.assertEqual(run.fig_dir, os.path.join(run.pod_work_dir, 'model'))
+        self.assertEqual(run.fout_dir, os.path.join(run.pod_work_dir, 'model', 'netCDF'))
+        self.assertTrue(os.path.isdir(run.fout_dir))
+        self.assertTrue(os.path.isdir(os.path.join(run.pod_work_dir, 'obs', 'PS')))
+
     def test_interactive_needs_runtime_text(self):
         """Interactive without the runtime config text is a clear error."""
         with clean_env():
