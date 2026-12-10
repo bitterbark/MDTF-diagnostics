@@ -98,7 +98,7 @@ def get_ens_set_names(ens_name,num_ens):
             ]                                                                                                              
                                                                                                                      
                                                                                                                         
-        case "CESM2":  
+        case "CESM2" | "CESM2-LE":  
          
             lens_sims0 = [                                                             
                 "b.e21.BHISTcmip6.f09_g17.LE2-1001.001",

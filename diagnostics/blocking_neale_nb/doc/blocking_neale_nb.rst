@@ -61,10 +61,22 @@ the POD's obs data directory ``<OBS_DATA_ROOT>/blocking_neale_nb`` (a few MB of
 netCDF files named as in `Blocking frequency files`_ below):
 
 - Observations: ERA5 and MERRA, 1979-1999
-- Model ensembles: CESM2 Large Ensemble, 5 members, 1979-1999; and
-  ``timeslice3``, the MDTF v3 timeslice CESM2 run, 1995-2014 (one member;
-  shown as "MDTFv3 Timeslice (CESM2)" in the figures). It is available
-  through `Globus <https://app.globus.org/file-manager?origin_id=200c3a02-0c49-4e3c-ad24-4a24db9b1c2d&origin_path=%2F>`__.
+- Model runs (names as in ``MDTF_BLOCKING_ENSEMBLES``; label in the figures):
+
+  - ``CESM2-LE``: CESM2 Large Ensemble, 5 members, 1979-1999 ("CESM2-LE")
+  - ``CESM2-MDTFv3``: the MDTF v3 timeslice CESM2 run, 1995-2014
+    ("CESM2 (MDTF Timeslice3)"). It is available through
+    `Globus <https://app.globus.org/file-manager?origin_id=200c3a02-0c49-4e3c-ad24-4a24db9b1c2d&origin_path=%2F>`__.
+  - ``CESM3-MDTFv4``: the MDTF v4 timeslice CESM3 run, model years 0001-0020,
+    1850 forcing ("CESM3 (MDTF Timeslice4)")
+  - ``GFDL-CM4``: the GFDL-CM4 historical run, 1981-2000 ("GFDL-CM4"), from
+    the MDTF sample data GFDL provides
+    (``gs://noaa-earth-system-data-for-mdtf/sample_data/v3/GFDL-CM4``)
+
+All are shipped for every season (DJF, MAM, JJA, SON, ANN) and the annual
+cycle. A comparison dataset that is the same run as one of the MDTF cases
+(``case`` in ``RAW_DATA``) is left out automatically, so a run is never
+compared with itself.
 
 These are the defaults of ``MDTF_BLOCKING_ENSEMBLES``,
 ``MDTF_BLOCKING_ENS_MEMBERS`` and the reference years. A different choice
@@ -88,8 +100,10 @@ the catalog at copies elsewhere. The GLADE locations are in one table,
 Name            Type         Status
 ==============  ===========  =========================================================
 ERA5, MERRA     obs          tested; shipped
-CESM2           model        tested; shipped (5 members); 50 members in the catalog
-timeslice3      model        tested; shipped
+CESM2-LE        model        tested; shipped (5 members); 50 members in the catalog
+CESM2-MDTFv3    model        tested; shipped
+CESM3-MDTFv4    model        tested; shipped
+GFDL-CM4        model        tested; shipped (CMIP variable names, see below)
 ERAI            obs          untested with the current version
 CESM1           model        untested with the current version (42 members)
 E3SMv1          model        untested with the current version (5 members)
@@ -98,6 +112,29 @@ CAM6            model        untested; raw files not found on GLADE (Nov 2026)
 ==============  ===========  =========================================================
 
 The shipped files were made by the same code: see `Making the digested data`_.
+
+Each ``RAW_DATA`` entry gives the dataset's files, type, figure ``label``,
+naming ``convention`` (default CESM) and the MDTF ``case`` name of the same run.
+The name of Z500 in the raw files is found with the MDTF framework's variable
+translation for that convention, as for the MDTF cases (``Z500`` for CESM,
+``zg500`` for CMIP, e.g. GFDL-CM4). Data in geopotential units (m2 s-2, e.g.
+the ERA5 file) are converted to height (divided by 9.80665), as the NCL
+version of this POD did.
+
+Multi-model comparisons
+^^^^^^^^^^^^^^^^^^^^^^^
+
+Several models can be compared in one run, in two ways:
+
+1. Several MDTF cases: list them all in ``case_list``. Each case is read with
+   its own dates and ``convention``, appears in the 1D and 2D figures, and gets
+   its own annual-cycle figure. All cases must be in the one ``DATA_CATALOG``;
+   to combine runs from different catalogs, concatenate the catalogs' ``.csv``
+   files (same columns) and point a copy of one catalog's ``.json`` at the
+   combined file.
+2. Comparison datasets: any dataset in ``RAW_DATA`` can be added to
+   ``MDTF_BLOCKING_ENSEMBLES``. To add a new run, add an entry to ``RAW_DATA``
+   and rebuild the raw-data catalog (above).
 
 
 Settings/Environment Variables
@@ -113,12 +150,15 @@ are comma-separated.
 ==============================  ======================  ==============================================
 Variable                        Default                 Meaning
 ==============================  ======================  ==============================================
-``MDTF_BLOCKING_SEASON``        ``"DJF"``               Season for the seasonal line plot and maps:
-                                                        DJF, MAM, JJA, SON or ANN
+``MDTF_BLOCKING_SEASON``        ``"DJF"``               Season for the seasonal line plot and maps
+                                                        on the POD page: DJF, MAM, JJA, SON or ANN
+``MDTF_BLOCKING_MORE_SEASONS``  ``""``                  More seasons to compute and plot in the same
+                                                        run, e.g. "MAM,JJA,SON,ANN"; all seasons'
+                                                        figures are on the "All figures" page
 ``MDTF_BLOCKING_HEMISPHERE``    ``"nhem"``              Hemisphere (only nhem is implemented)
 ``MDTF_BLOCKING_ENSEMBLES``     see below               Observations and model ensembles to compare
                                                         against the MDTF case(s)
-``MDTF_BLOCKING_ENS_MEMBERS``   ``"1,1,1,5"``           Number of members to use from each entry in
+``MDTF_BLOCKING_ENS_MEMBERS``   ``"1,1,5,1,1,1"``           Number of members to use from each entry in
                                                         ``MDTF_BLOCKING_ENSEMBLES`` (same order)
 ``MDTF_BLOCKING_REF_FIRSTYR``   see below               First year for the comparison data: one
                                                         year for all, or one per entry in
@@ -128,7 +168,7 @@ Variable                        Default                 Meaning
                                                         rules)
 ``MDTF_BLOCKING_RECOMPUTE``     ``"False"``             Recompute cached blocking frequencies:
                                                         "False", "True" (all) or dataset names,
-                                                        e.g. "CESM2,ERA5"
+                                                        e.g. "CESM2-LE,ERA5"
 ``MDTF_BLOCKING_CACHE_DIR``     ``""``                  Where to keep blocking frequency files.
                                                         Blank: this run's ``model/netCDF``
 ``MDTF_BLOCKING_RAW_CATALOG``   ``""``                  ESM-intake catalog of the raw comparison
@@ -138,9 +178,9 @@ Variable                        Default                 Meaning
 ==============================  ======================  ==============================================
 
 The defaults select the shipped comparison data:
-``MDTF_BLOCKING_ENSEMBLES = "ERA5,MERRA,timeslice3,CESM2"``,
-``MDTF_BLOCKING_REF_FIRSTYR = "1979,1979,1995,1979"`` and
-``MDTF_BLOCKING_REF_LASTYR = "1999,1999,2014,1999"``. The years are given per
+``MDTF_BLOCKING_ENSEMBLES = "ERA5,MERRA,CESM2-LE,CESM2-MDTFv3,CESM3-MDTFv4,GFDL-CM4"``,
+``MDTF_BLOCKING_REF_FIRSTYR = "1979,1979,1979,1995,0001,1981"`` and
+``MDTF_BLOCKING_REF_LASTYR = "1999,1999,1999,2014,0020,2000"``. The years are given per
 dataset because the datasets cover different periods; one value applies to
 all, and blank means the case years. The reference years do not have to
 overlap the case years (a pre-industrial case with model years 0001-0020
@@ -148,7 +188,12 @@ works with the defaults).
 
 ``MDTF_BLOCKING_SEASON`` defaults to DJF, the season with the most blocking and
 the one most often shown in the literature; ANN (all days) is also available.
-The annual-cycle figures do not depend on it.
+The annual-cycle figures do not depend on it. ``MDTF_BLOCKING_MORE_SEASONS``
+adds seasons to the same run; the POD page links to an "All figures" page
+(``model/block_freq_seasons.html``, written by
+``blocking_figs.write_figure_page``) with every season's figures and every
+case's annual cycle. It is written by the notebook, so it is the same in
+interactive, headless and framework runs.
 
 Run settings (``input_*.yml``)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -267,9 +312,12 @@ Making the digested data
 
 The shipped files are the notebook's own results. On GLADE, run the notebook
 with the raw-data catalog (the shipped one, or one rebuilt as above),
-``MDTF_BLOCKING_CACHE_DIR`` set to the new obs data directory and
-``MDTF_BLOCKING_RECOMPUTE = "ERA5,MERRA,timeslice3,CESM2"``, once for each
-season (DJF, MAM, JJA, SON, ANN; the annual cycle is written every time), then
+``MDTF_BLOCKING_CACHE_DIR`` set to the new obs data directory,
+``MDTF_BLOCKING_RECOMPUTE`` set to the datasets to remake (e.g.
+``"ERA5,MERRA,CESM2-LE,CESM2-MDTFv3,CESM3-MDTFv4,GFDL-CM4"``) and
+``MDTF_BLOCKING_MORE_SEASONS = "MAM,JJA,SON,ANN"`` (one run makes every season
+and the annual cycle). Use a case that is none of those datasets, since a
+dataset that is the same run as a case is left out. Then
 copy the ``block_*`` files for those datasets to
 ``<OBS_DATA_ROOT>/blocking_neale_nb``. Increase ``BLOCKING_CALC_VERSION`` and
 regenerate them whenever a code change alters the results.

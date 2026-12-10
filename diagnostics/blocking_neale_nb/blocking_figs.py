@@ -501,3 +501,51 @@ def polarCentral_set_latlim(lat_lims, ax):
 
 
 
+
+
+#####################################################################################
+#  Web page listing every figure of the run: each season, and each case's annual cycle
+#####################################################################################
+
+def write_figure_page(dir_fig, seasons, case_labels, page_name='block_freq_seasons.html'):
+    """Write <dir_fig>/<page_name>: links to the 1D and 2D figures of every season in
+    `seasons` and to the annual-cycle figure of every case (case_labels: {case name:
+    label}), so a run with several seasons or cases has one page with all of them.
+
+    The POD page (blocking_neale_nb.html) links to this page. It is written by the
+    notebook into the POD output, so it is the same whether the notebook is run
+    interactively, headless or by the MDTF framework (the framework only rewrites
+    the html templates from the POD code directory). Only figures that exist are
+    linked. Returns the path of the page.
+    """
+    import os
+    dir_obs = os.path.join(os.path.dirname(os.path.normpath(dir_fig)), 'obs')
+
+    def link(path, href, text):
+        return f'<A href="{href}">{text}</A>' if os.path.isfile(path) else '-'
+
+    rows = []
+    for s in seasons:
+        rows.append(f'<TR><TD>{s}'
+                    f'<TD align=center>{link(os.path.join(dir_fig, f"block_1d_freq_{s}.png"), f"block_1d_freq_{s}.png", "By longitude (1D)")}'
+                    f'<TD align=center>{link(os.path.join(dir_fig, f"block_2d_freq_{s}.png"), f"block_2d_freq_{s}.png", "Maps (2D)")}')
+    cycle = [f'<TR><TD>{label}<TD align=center>'
+             + link(os.path.join(dir_fig, f'block_freq_anncycle.{case}.png'), f'block_freq_anncycle.{case}.png', 'Annual cycle')
+             for case, label in case_labels.items()]
+    cycle.append('<TR><TD>Observations<TD align=center>'
+                 + link(os.path.join(dir_obs, 'block_freq_anncycle.OBS.png'), '../obs/block_freq_anncycle.OBS.png', 'Annual cycle'))
+    cycle.append('<TR><TD>Model ensembles<TD align=center>'
+                 + link(os.path.join(dir_fig, 'block_freq_anncycle.ENSEMBLES.png'), 'block_freq_anncycle.ENSEMBLES.png', 'Annual cycle'))
+    html = ('<html>\n<head><title>Blocking Diagnostic (Rich Neale): all figures</title></head>\n<body>\n'
+            '<h3>Blocking Diagnostic (Rich Neale): all figures</h3>\n'
+            '<p><A href="../blocking_neale_nb.html">Back to the POD page</A></p>\n'
+            '<TABLE>\n<TR><TH align=left style="width: 120px">Season<TH style="width: 180px">Combined<TH style="width: 180px">Combined\n'
+            + '\n'.join(rows) + '\n</TABLE>\n<p>\n'
+            '<TABLE>\n<TR><TH align=left style="width: 220px">Annual cycle (all seasons)<TH>\n'
+            + '\n'.join(cycle) + '\n</TABLE>\n</body>\n</html>\n')
+    os.makedirs(dir_fig, exist_ok=True)
+    path = os.path.join(dir_fig, page_name)
+    with open(path, 'w') as f:
+        f.write(html)
+    print('Wrote', path)
+    return path

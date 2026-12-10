@@ -4,38 +4,46 @@
 // POD settings cell; the notebook's export cell writes it back out as this file.
 {
   "settings" : {
-    // Notebook run by the framework (jupyter nbconvert --execute)
-    "driver" : "blocking_main.ipynb",
+    // Top script to run this diagnostic. If notebook, run by the framework using: jupyter nbconvert --execute
+    "driver" : "blocking_main.ipynb",   
     "long_name" : "Rich Neale's blocking diagnostic",
-    "convention": "cesm",
+    "convention": "cesm",               //optional: code can be written in a convention and the framework can convert to the data convention; default: "cmip"
     "description" : "Rich Neale's blocking diagnostic (notebook version)",
 
     // POD options. The framework passes these to the notebook as environment
     // variables, so every value is a string; lists are comma-separated.
+    // Every notebook will have it's own options here. 
     "pod_env_vars" : {
-      // Season for the blocking frequency: DJF, MAM, JJA, SON or ANN
+      // Season for the blocking frequency: DJF, MAM, JJA, SON or ANN. Its figures are
+      // linked from the POD page.
       "MDTF_BLOCKING_SEASON"      : "DJF",
+      // More seasons to compute and plot, comma-separated, e.g. "MAM,JJA,SON,ANN".
+      // Their figures are on the POD page's "All figures" page. Blank: none.
+      "MDTF_BLOCKING_MORE_SEASONS" : "",
       // Hemisphere: only nhem is implemented
       "MDTF_BLOCKING_HEMISPHERE"  : "nhem",
-      // Obs and model ensembles to compare with the MDTF case(s): ERA5, MERRA (obs);
-      // timeslice3 (MDTF v3 timeslice CESM2 run, 1995-2014; shown as "MDTFv3 Timeslice
-      // (CESM2)") and CESM2 (large ensemble) (model ensembles). Their blocking frequencies are shipped as digested data in
-      // the POD's obs data ($OBS_DATA) for the members and years below, so their raw
-      // data are not read. Other choices need raw daily Z500 through
-      // MDTF_BLOCKING_RAW_CATALOG; also known, but untested with this version: ERAI,
-      // CESM1, E3SMv1, E3SMv2, EAMv2, CAM6 (see RAW_DATA in blocking_utils.py).
-      "MDTF_BLOCKING_ENSEMBLES"   : "ERA5,MERRA,timeslice3,CESM2",
+      // Obs and model ensembles to compare with the MDTF case(s). Obs: ERA5, MERRA.
+      // Models: CESM2-LE (CESM2 large ensemble), CESM2-MDTFv3 (MDTF v3 timeslice CESM2
+      // run, 1995-2014), CESM3-MDTFv4 (MDTF v4 timeslice CESM3 run, model years
+      // 0001-0020, 1850 forcing) and GFDL-CM4 (historical, 1981-2000). A dataset that is
+      // the same run as one of the MDTF cases is left out automatically. Their blocking
+      // frequencies are shipped as digested data in the POD's obs data ($OBS_DATA) for
+      // the members, years and seasons below, so their raw data are not read. Other
+      // choices need raw daily Z500 through MDTF_BLOCKING_RAW_CATALOG; also known, but
+      // untested with this version: ERAI, CESM1, E3SMv1, E3SMv2, EAMv2, CAM6 (see
+      // RAW_DATA in blocking_utils.py, which is also where a new dataset is added).
+      "MDTF_BLOCKING_ENSEMBLES"   : "ERA5,MERRA,CESM2-LE,CESM2-MDTFv3,CESM3-MDTFv4,GFDL-CM4",
       // Members to use from each ensemble above (same order)
-      "MDTF_BLOCKING_ENS_MEMBERS" : "1,1,1,5",
+      "MDTF_BLOCKING_ENS_MEMBERS" : "1,1,5,1,1,1",
       // Years for the obs and model ensembles: one year for all, or one per entry in
       // MDTF_BLOCKING_ENSEMBLES (same order). Blank: use the MDTF case years.
       // (The NCL version of this POD compared against 1979-1999.)
-      "MDTF_BLOCKING_REF_FIRSTYR" : "1979,1979,1995,1979",
-      "MDTF_BLOCKING_REF_LASTYR"  : "1999,1999,2014,1999",
+      "MDTF_BLOCKING_REF_FIRSTYR" : "1979,1979,1979,1995,0001,1981",
+      "MDTF_BLOCKING_REF_LASTYR"  : "1999,1999,1999,2014,0020,2000",
       // Blocking frequencies are saved as netCDF and reused when a later run needs the
       // same index, dataset, members, years and season. Results from an older version
       // of the calculation are recomputed automatically.
-      // Recompute anyway: "False", "True" (everything) or dataset names, e.g. "CESM2,ERA5"
+      // Recompute anyway: "False", "True" (everything) or dataset names, e.g. "CESM2-LE,ERA5"
       "MDTF_BLOCKING_RECOMPUTE"   : "False",
       // Where to keep them. Blank: this run's output (model/netCDF). Set a shared
       // directory to reuse results across runs and cases. The shipped results in
@@ -55,7 +63,7 @@
       "python3": ["numpy", "pandas", "xarray", "scipy", "matplotlib", "cartopy", "intake-esm", "nbconvert"]
     }
   },
-
+  //  Data required by this POD. 
   "dimensions": {
     "lat": {
       "standard_name": "latitude",

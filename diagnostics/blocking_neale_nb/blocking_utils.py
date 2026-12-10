@@ -31,11 +31,11 @@ BLOCKING_CALC_VERSION = 2
 
 
 
-def ens_setup(ens_name,ens_mem_num,ystart,yend,raw_catalog=None):
+def ens_setup(ens_name,ens_mem_num,ystart,yend,raw_catalog=None,settings=None,cases=()):
 
 # Construct and display Settings
 
-    ens_info = find_ens_info(ens_name,ens_mem_num,ystart,yend,raw_catalog)  
+    ens_info = find_ens_info(ens_name,ens_mem_num,ystart,yend,raw_catalog,settings,cases)
     pprint.pprint(ens_info)
     
 
@@ -54,11 +54,24 @@ def ens_setup(ens_name,ens_mem_num,ystart,yend,raw_catalog=None):
 # (other years, members, seasons or datasets). It is then read through an
 # ESM-intake catalog, set with MDTF_BLOCKING_RAW_CATALOG.
 #
-# This table is only used to build that catalog (make_raw_catalog; see the end of
-# this file). files: path template, {run} = member run name (lens_simulations.py
-# for the ensembles). tested: used with the current version of this POD.
+# This table lists the comparison datasets the POD knows (the names allowed in
+# MDTF_BLOCKING_ENSEMBLES), and is used to build that catalog (make_raw_catalog;
+# see the end of this file). Adding a model run as a new comparison dataset means
+# adding an entry here and rebuilding the catalog.
+#   type:       'obs' or 'model'
+#   files:      path template, {run} = member run name (lens_simulations.py for the
+#               ensembles in ENSEMBLE_SETS)
+#   tested:     used with the current version of this POD
+#   label:      name shown in the figures (default: the dataset name)
+#   convention: naming convention of the files (default CESM). The variable name is
+#               found with the MDTF framework's variable translation, as for the
+#               MDTF cases: zg at 500 hPa is Z500 in CESM, zg500 in CMIP.
+#   case:       the MDTF case name(s) of the same run. If one of them is a case of
+#               the current run, this dataset is left out of the comparison, so a
+#               run is not compared with itself.
 #
 RAW_DATA = {
+    # ERA5 Z500 in this file is geopotential (m2 s-2); converted to height on reading
     'ERA5':  dict(type='obs', tested=True,
                   files='/glade/work/rneale/data/ERA5/Z500.day.mean.nc'),
     'MERRA': dict(type='obs', tested=True,
@@ -66,11 +79,20 @@ RAW_DATA = {
     'ERAI':  dict(type='obs', tested=False,
                   files='/glade/work/rneale/data/ERAI/Z500.day.mean.nc'),
     # MDTF v3 timeslice CESM2 run (1995-2014), public archive; a one-member model ensemble.
-    # label: name shown in figures (default: the dataset name)
-    'timeslice3': dict(type='model', tested=True, label='MDTFv3 Timeslice (CESM2)',
+    'CESM2-MDTFv3': dict(type='model', tested=True, label='CESM2 (MDTF Timeslice3)',
+                  case='cesm_mdtfv3_timeslice',
                   files='/glade/campaign/cgd/amp/bundy/mdtf/cesm_mdtfv3_timeslice_public/atm/day/cesm_mdtfv3_timeslice.Z500.day.nc'),
-    'CESM2': dict(type='model', tested=True, label='CESM2-LE',
-                  files='/glade/campaign/cgd/cesm/CESM2-LE/atm/proc/tseries/day_1/Z500/{run}.cam.h1.Z500.*.nc'),
+    # MDTF v4 timeslice CESM3 run (model years 0001-0020, 1850 forcing), public archive.
+    'CESM3-MDTFv4': dict(type='model', tested=True, label='CESM3 (MDTF Timeslice4)',
+                  case='mdtf_timeslice_v4.ne30L58',
+                  files='/glade/campaign/cgd/amp/bundy/mdtf/cesm_mdtfv4_timeslice_public/mdtf_timeslice_v4.ne30L58/atm/day/latlon/mdtf_timeslice_v4.ne30L58.cam.h2a.Z500.*.nc'),
+    # GFDL-CM4 historical run (1980-2000), MDTF sample data downloaded from GFDL's public
+    # cloud copy (see the README.txt beside the files). CMIP variable names (zg500).
+    'GFDL-CM4': dict(type='model', tested=True, label='GFDL-CM4', convention='CMIP',
+                  case='GFDL-CM4',
+                  files='/glade/campaign/cgd/amp/bundy/mdtf/gfdl_cm4_public/GFDL-CM4/data/atmos/ts/daily/1yr/atmos.*.zg500.nc'),
+    'CESM2-LE': dict(type='model', tested=True, label='CESM2-LE',
+                  files='/glade/campaign/cgd/cesm/CESM2-LE/timeseries/atm/proc/tseries/day_1/Z500/{run}.cam.h1.Z500.*.nc'),
     'CESM1': dict(type='model', tested=False,
                   files='/glade/campaign/cesm/collections/cesmLE/CESM-CAM5-BGC-LE/atm/proc/tseries/daily/Z500/{run}.cam.h1.Z500.*.nc'),
     'E3SMv1': dict(type='model', tested=False,
@@ -83,22 +105,61 @@ RAW_DATA = {
     'CAM6': dict(type='model', tested=False,
                   files='/glade/campaign/cesm/development/cvcwg/cvwg/f.e21.FHIST_FSSP370_BGC.f09_f09.ersstv5.goga/{run}/atm/proc/tseries/day_1/{run}.cam.h1.Z500.*.nc'),
 }
-ENSEMBLE_SETS = ['CESM1', 'CESM2', 'E3SMv1', 'E3SMv2', 'EAMv2', 'CAM6']   # members in lens_simulations.py
+ENSEMBLE_SETS = ['CESM1', 'CESM2-LE', 'E3SMv1', 'E3SMv2', 'EAMv2', 'CAM6']   # members in lens_simulations.py
 
 
 ############################################
 # Set ensemble/single/obs case information #
 ############################################
 
-def find_ens_info(ens_names,mem_num,ystart,yend,raw_catalog=None):
+def raw_var_name(ens_name, settings=None):
+    """Name of the POD's variable (zg at 500 hPa) in the files of comparison dataset
+    ens_name, from the MDTF framework's variable translation for the dataset's
+    convention (RAW_DATA 'convention', default CESM), as for the MDTF cases.
+    settings: the POD's parsed settings.jsonc (default: read from this directory)."""
+    pod_dir = os.path.dirname(os.path.abspath(__file__))
+    repo = os.path.abspath(os.path.join(pod_dir, '..', '..'))
+    if repo not in sys.path:
+        sys.path.append(repo)
+    from src import standalone_html
+    if settings is None:
+        with open(os.path.join(pod_dir, 'settings.jsonc')) as f:
+            settings = standalone_html.parse_pod_settings(f.read())
+    convention = RAW_DATA[ens_name].get('convention', 'CESM')
+    var = standalone_html.translate_pod_var('zg', settings, convention, 'blocking_neale_nb')
+    return var.translation.name
+
+
+def skip_case_datasets(ens_names, cases):
+    """Indices of ens_names to keep: a dataset whose RAW_DATA 'case' is one of the
+    MDTF cases of this run is the same run, so it is left out (with a note)."""
+    keep = []
+    for i, ens_name in enumerate(ens_names):
+        same = RAW_DATA.get(ens_name, {}).get('case', ())
+        same = [same] if isinstance(same, str) else list(same)
+        hit = [c for c in same if c in cases]
+        if hit:
+            print(f'-> find_ens_info -> {ens_name} left out of the comparison: same run as MDTF case {hit[0]}')
+        else:
+            keep.append(i)
+    return keep
+
+
+def find_ens_info(ens_names,mem_num,ystart,yend,raw_catalog=None,settings=None,cases=()):
     """Table (one row per dataset) of the comparison datasets: type, members, years,
-    run names, and where raw data would come from (the raw-data catalog)."""
+    run names, where raw data would come from (the raw-data catalog) and the name of
+    Z500 in the raw files. Datasets that are the same run as one of the MDTF cases
+    (RAW_DATA 'case') are left out."""
 
     import lens_simulations as sim_names
     importlib.reload(sim_names)
 
     fname = '-> find_ens_info -> '
     all_ens_info = {}
+
+    keep = skip_case_datasets(ens_names, cases)
+    ens_names = [ens_names[i] for i in keep]
+    mem_num, ystart, yend = ([x[i] for i in keep] for x in (mem_num, ystart, yend))
 
     for iens,ens_name in enumerate(ens_names):
         if ens_name not in RAW_DATA:
@@ -112,9 +173,9 @@ def find_ens_info(ens_names,mem_num,ystart,yend,raw_catalog=None):
         else:
             run_names = [ens_name]
         all_ens_info[ens_name] = [info['type'],mem_num[iens],ystart[iens],yend[iens],run_names,raw_catalog,
-                                  info.get('label', ens_name)]
+                                  info.get('label', ens_name), raw_var_name(ens_name, settings)]
 
-    df_info = pd.DataFrame.from_dict(all_ens_info, orient='index',columns=['Ensemble Type','Ensemble Size','Start Year','End Year','Run Name','Run File','Label'])
+    df_info = pd.DataFrame.from_dict(all_ens_info, orient='index',columns=['Ensemble Type','Ensemble Size','Start Year','End Year','Run Name','Run File','Label','Variable'])
     return df_info
 
 
@@ -170,12 +231,17 @@ def dataset_get(block_meta,var_name,season,diag_hem):
             # Chunk sizes
             chunk_sizes = {'time': 365, 'latitude': 360, 'longitude': 180}
 
+            # Name of Z500 in this dataset's files (variable translation, see raw_var_name)
+            raw_var = block_meta.loc[ens_name].get('Variable', var_name)
             ds_runs = []
             for irun,run_name in enumerate(run_names):
-                files = raw_catalog_files(run_files, ens_name, run_name, var_name, year_start, year_end)
+                files = raw_catalog_files(run_files, ens_name, run_name, raw_var, year_start, year_end)
                 print(fname,' Opening member',irun,run_name,':',len(files),'file(s)')
                 ds_run = xr.open_mfdataset(files,combine="by_coords" if len(files) > 1 else "nested",
                                            parallel=True,chunks=chunk_sizes)
+                if raw_var != var_name:
+                    ds_run = ds_run.rename({raw_var: var_name})
+                ds_run[var_name] = geopotential_to_height(ds_run[var_name], ens_name)
                 if ens_name in ['ERAI','MERRA']:  #Change from Julian days to gregorian calendar
                     ds_run['time'] = pd.to_datetime(ds_run['time'], origin='julian', unit='D')
                 if ens_name in ['ERAI']:          # Re-index lat dim
@@ -207,6 +273,24 @@ def dataset_get(block_meta,var_name,season,diag_hem):
     print(fname,f'Duration: {time.time() - tstart}') ; print()
     
     return ds_ens
+
+
+# Units of geopotential (m2 s-2), as opposed to geopotential height (m)
+GEOPOTENTIAL_UNITS = {'m**2 s**-2', 'm2 s-2', 'm2s-2', 'm2/s2', 'm^2/s^2', 'm^2 s^-2'}
+G0 = 9.80665   # standard gravity (m s-2), as in the NCL version of this POD
+
+
+def geopotential_to_height(da, ens_name=''):
+    """Z500 in m: data in geopotential units (m2 s-2, e.g. the ERA5 file) are divided
+    by G0, as the NCL version of this POD did. The blocking thresholds are in m per
+    degree of latitude, so geopotential would give far too many blocked days."""
+    units = str(da.attrs.get('units', '')).strip()
+    if units in GEOPOTENTIAL_UNITS:
+        print(f'-> dataset_get -> {ens_name}: converting geopotential ({units}) to height (m)')
+        attrs = dict(da.attrs, units='m', standard_name='geopotential_height')
+        da = da / G0
+        da.attrs = attrs
+    return da
 
 
 class EnsembleData(dict):
@@ -348,7 +432,10 @@ def block_z500_freq(block_meta,ens_ds,fout_dir,bseason,block_diag=None,cache_dir
             print(fname, 'Recomputing (requested):', cache_path)
         else:
             block_freq = block_cache_read(cache_path, block_diag)
-            if block_freq is None and ref_dir:
+            # Shipped results ($OBS_DATA) are for the comparison datasets only: an MDTF
+            # case is always computed from its own data, even if its name and years
+            # match a shipped dataset (e.g. a case named GFDL-CM4)
+            if block_freq is None and ref_dir and block_meta.loc[ens_name]['Ensemble Type'] != 'mdtf':
                 ref_path = block_cache_file(ens_name, nens_mem, year_start, year_end, bseason, block_diag, ref_dir, create=False)
                 block_freq = block_cache_read(ref_path, block_diag, quiet=True)
                 if block_freq is not None:
@@ -596,11 +683,12 @@ def make_raw_catalog(json_path, names=None):
         info = RAW_DATA[ens_name]
         runs = sim_names.get_ens_set_names(ens_name, 10000) if ens_name in ENSEMBLE_SETS else [ens_name]
         n0 = len(rows)
+        var_id = raw_var_name(ens_name)   # Z500 (CESM convention), zg500 (CMIP), ...
         for run in runs:
             for path in sorted(glob.glob(info['files'].format(run=run))):
                 rows.append({'activity_id': 'blocking_neale_nb', 'institution_id': '',
                              'source_id': ens_name, 'experiment_id': info['type'], 'member_id': run,
-                             'realm': 'atmos', 'variable_id': 'Z500', 'standard_name': 'geopotential_height',
+                             'realm': 'atmos', 'variable_id': var_id, 'standard_name': 'geopotential_height',
                              'units': 'm', 'frequency': 'day', 'time_range': _file_time_range(path),
                              'path': path})
         print(f'{ens_name}: {len(rows) - n0} files' + ('' if len(rows) > n0 else '  (none found, left out)'))
