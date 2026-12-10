@@ -234,6 +234,28 @@ def load_run_settings(pod_name: str, pod_code_dir: str,
     return s
 
 
+def check_kernel_env():
+    """In a framework run, check that the notebook's Python is the conda env the
+    framework activated for the POD, and raise RuntimeError if not.
+
+    The framework activates the POD's env and runs the notebook with that env's
+    "python3" kernel. A notebook can still start in another Python if a kernel
+    with that name registered elsewhere (e.g. in ~/.local/share/jupyter) points
+    at it; the POD would then run with different packages, or fail later with
+    an unrelated-looking import error. Does nothing when ``$CONDA_PREFIX`` is not
+    set (no conda env activated).
+    """
+    conda_prefix = os.environ.get('CONDA_PREFIX', '')
+    if not conda_prefix:
+        return
+    if os.path.realpath(sys.prefix) != os.path.realpath(conda_prefix):
+        raise RuntimeError(
+            f"This notebook is running in the Python of {sys.prefix}, but the MDTF "
+            f"framework activated the conda env {conda_prefix} for this POD. "
+            "A Jupyter kernel named 'python3' registered elsewhere (check "
+            "'jupyter kernelspec list') points at another Python.")
+
+
 def setup_run(pod_name: str, pod_code_dir: str, runtime_yml_text: str = None,
               pod_settings_text: str = None, show: bool = True) -> types.SimpleNamespace:
     """Resolve a notebook POD's run settings for the current run mode, make its
@@ -249,7 +271,9 @@ def setup_run(pod_name: str, pod_code_dir: str, runtime_yml_text: str = None,
       POD's figures;
     - ``fout_dir``: ``<pod_work_dir>/model/netCDF``, for the POD's netCDF output.
 
-    The POD's output folders are created with :func:`make_pod_work_dirs`.
+    The POD's output folders are created with :func:`make_pod_work_dirs`. In a
+    framework run, :func:`check_kernel_env` first checks that the notebook is
+    running in the conda env the framework activated for the POD.
 
     Args:
         pod_name: Short name of the POD (its code directory name).
@@ -264,6 +288,8 @@ def setup_run(pod_name: str, pod_code_dir: str, runtime_yml_text: str = None,
     """
     run = load_run_settings(pod_name, pod_code_dir, runtime_yml_text=runtime_yml_text,
                             pod_settings_text=pod_settings_text)
+    if run.mode == 'framework':
+        check_kernel_env()
     first_case = next(iter(run.runtime_cfg['case_list'].values()))
     run.start_year = year_of(first_case['startdate'])
     run.end_year = year_of(first_case['enddate'])

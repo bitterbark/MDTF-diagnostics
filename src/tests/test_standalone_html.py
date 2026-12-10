@@ -73,7 +73,8 @@ When to run them, and how to add one
 Run them after any change to ``src/standalone_html.py``, or to the framework
 code it uses (``src/output_manager.py``, ``src/preprocessor.py``,
 ``src/translation.py``, ``src/util/path_utils.py``, the
-``data/fieldlist_*.jsonc`` tables). To add a test, add a method whose name
+``data/fieldlist_*.jsonc`` tables), and after changing how
+``src/environment_manager.py`` runs notebooks (``TestNotebookKernel``). To add a test, add a method whose name
 starts with ``test_`` to the class for that part of the module (or a new
 class), give it a docstring that says what it checks and why it matters, and
 use ``TempDirTestCase`` if it writes files and ``clean_env()`` if it depends
@@ -83,8 +84,10 @@ import io
 import json
 import os
 import shutil
+import sys
 import tarfile
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -267,6 +270,66 @@ class TestRunMode(unittest.TestCase):
         """POD_HOME alone (e.g. left over in a user's shell) is not a framework run."""
         with clean_env(POD_HOME='/pod'):
             self.assertEqual(sh.detect_run_mode(), 'interactive')
+
+
+class TestNotebookKernel(TempDirTestCase):
+    """Which Python a framework run of a notebook uses.
+
+    The framework activates the POD's conda env and runs the notebook with
+    nbconvert. nbconvert starts the kernel named in the notebook's saved
+    metadata, and looks for kernels in the user's ~/.local/share/jupyter before
+    the env's own, so without care the notebook can run in a different env from
+    the one the framework chose. The framework therefore asks for the "python3"
+    kernel and puts the env's kernels first on JUPYTER_PATH
+    (``SubprocessRuntimePODWrapper.run_commands`` in ``src/environment_manager.py``),
+    and the notebook checks the result (``standalone_html.check_kernel_env``,
+    called by ``setup_run`` in framework runs).
+    """
+    def test_check_kernel_env_same_env(self):
+        """The notebook's Python is the activated env: no error."""
+        with mock.patch.dict(os.environ, {'CONDA_PREFIX': sys.prefix}):
+            sh.check_kernel_env()
+
+    def test_check_kernel_env_other_env(self):
+        """The notebook's Python is not the activated env: a clear error at the
+        start, instead of odd import errors or different results later."""
+        with mock.patch.dict(os.environ, {'CONDA_PREFIX': os.path.join(self.tmp, 'other_env')}):
+            with self.assertRaises(RuntimeError):
+                sh.check_kernel_env()
+
+    def test_check_kernel_env_no_conda(self):
+        """No conda env activated (CONDA_PREFIX unset): nothing to check."""
+        env = {k: v for k, v in os.environ.items() if k != 'CONDA_PREFIX'}
+        with mock.patch.dict(os.environ, env, clear=True):
+            sh.check_kernel_env()
+
+    def _framework_command(self, language):
+        """The shell commands the framework would run for a notebook POD whose
+        saved kernel has *language*."""
+        from src import environment_manager
+        nb = os.path.join(self.tmp, 'pod.ipynb')
+        with open(nb, 'w') as f:
+            json.dump({'cells': [], 'nbformat': 4, 'nbformat_minor': 5,
+                       'metadata': {'kernelspec': {'name': 'someones_kernel',
+                                                   'language': language}}}, f)
+        work_dir = os.path.join(self.tmp, 'work')
+        os.makedirs(work_dir)
+        pod = types.SimpleNamespace(program='jupyter', driver=nb,
+                                    pod_env_vars={'WORK_DIR': work_dir})
+        return ' && '.join(environment_manager.SubprocessRuntimePODWrapper(pod).run_commands())
+
+    def test_framework_command_python_notebook(self):
+        """Python notebook: run with the python3 kernel, the env's kernels first."""
+        cmd = self._framework_command('python')
+        self.assertIn('--ExecutePreprocessor.kernel_name=python3', cmd)
+        self.assertIn('JUPYTER_PATH="$CONDA_PREFIX/share/jupyter', cmd)
+        self.assertNotIn('someones_kernel', cmd)
+
+    def test_framework_command_other_language(self):
+        """A notebook in another language (e.g. R) keeps its own kernel."""
+        cmd = self._framework_command('R')
+        self.assertNotIn('kernel_name', cmd)
+        self.assertNotIn('JUPYTER_PATH', cmd)
 
 
 class TestLoadRunSettings(TempDirTestCase):
