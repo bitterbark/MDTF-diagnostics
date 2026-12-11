@@ -250,11 +250,15 @@ How to run
 
    ``./mdtf -f input_<case>.yml``
 
-2. Stand-alone, command line (from the top of the MDTF-diagnostics repo, in an
-   MDTF python3 conda env):
+2. Stand-alone, command line (from the top of the MDTF-diagnostics repo, with the
+   python of the MDTF python3 conda env ``_MDTF_python3_base``, here ``<env>``):
 
-   ``python -m src.standalone_html run diagnostics/blocking_neale_nb/blocking_main.ipynb --config input_<case>.yml [--settings settings.jsonc] [--kernel <name>]``
+   ``<env>/bin/python -m src.standalone_html run diagnostics/blocking_neale_nb/blocking_main.ipynb --config input_<case>.yml [--settings settings.jsonc] [--kernel <name>]``
 
+   The notebook runs in ``<env>`` (that env's own ``python3`` kernel, whatever
+   kernel is saved in the notebook), so no Jupyter kernel needs to be set up;
+   ``--kernel`` uses a registered kernel instead. Step-by-step instructions for
+   a new user are at the top of the notebook ("Headless run: details").
    This executes the notebook with ``jupyter nbconvert``, saves it as
    ``blocking_main_ipynb.html`` in the POD output directory, and makes the tar
    file if ``make_variab_tar`` is True. It does not need the framework's conda

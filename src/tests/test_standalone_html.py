@@ -273,7 +273,7 @@ class TestRunMode(unittest.TestCase):
 
 
 class TestNotebookKernel(TempDirTestCase):
-    """Which Python a framework run of a notebook uses.
+    """Which Python a framework or headless run of a notebook uses.
 
     The framework activates the POD's conda env and runs the notebook with
     nbconvert. nbconvert starts the kernel named in the notebook's saved
@@ -283,7 +283,8 @@ class TestNotebookKernel(TempDirTestCase):
     kernel and puts the env's kernels first on JUPYTER_PATH
     (``SubprocessRuntimePODWrapper.run_commands`` in ``src/environment_manager.py``),
     and the notebook checks the result (``standalone_html.check_kernel_env``,
-    called by ``setup_run`` in framework runs).
+    called by ``setup_run`` in framework runs). A headless run does the same
+    with the env of the python that runs it (``standalone_html.notebook_kernel_options``).
     """
     def test_check_kernel_env_same_env(self):
         """The notebook's Python is the activated env: no error."""
@@ -330,6 +331,40 @@ class TestNotebookKernel(TempDirTestCase):
         cmd = self._framework_command('R')
         self.assertNotIn('kernel_name', cmd)
         self.assertNotIn('JUPYTER_PATH', cmd)
+
+    def _notebook(self, language):
+        nb = os.path.join(self.tmp, f'pod_{language}.ipynb')
+        with open(nb, 'w') as f:
+            json.dump({'cells': [], 'nbformat': 4, 'nbformat_minor': 5,
+                       'metadata': {'kernelspec': {'name': 'someones_kernel',
+                                                   'language': language}}}, f)
+        return nb
+
+    def test_headless_default_kernel(self):
+        """Headless run, no --kernel: the python3 kernel of the runner's own env,
+        found first on JUPYTER_PATH, whatever kernel the notebook was saved with.
+        A new user only needs <env>/bin/python, no registered kernel."""
+        env = {'JUPYTER_PATH': '/some/other/path'}
+        opts = sh.notebook_kernel_options(self._notebook('python'), None, env)
+        self.assertEqual(opts, ['--ExecutePreprocessor.kernel_name=python3'])
+        self.assertEqual(env['JUPYTER_PATH'].split(os.pathsep),
+                         [os.path.join(sys.prefix, 'share', 'jupyter'), '/some/other/path'])
+        env = {}
+        sh.notebook_kernel_options(self._notebook('python'), None, env)
+        self.assertEqual(env['JUPYTER_PATH'], os.path.join(sys.prefix, 'share', 'jupyter'))
+
+    def test_headless_kernel_option(self):
+        """--kernel <name> is used as given, JUPYTER_PATH untouched."""
+        env = {}
+        self.assertEqual(sh.notebook_kernel_options(self._notebook('python'), 'mykernel', env),
+                         ['--ExecutePreprocessor.kernel_name=mykernel'])
+        self.assertNotIn('JUPYTER_PATH', env)
+
+    def test_headless_other_language(self):
+        """A notebook in another language (e.g. R) keeps its saved kernel."""
+        env = {}
+        self.assertEqual(sh.notebook_kernel_options(self._notebook('R'), None, env), [])
+        self.assertNotIn('JUPYTER_PATH', env)
 
 
 class TestLoadRunSettings(TempDirTestCase):

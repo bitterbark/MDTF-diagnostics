@@ -827,6 +827,30 @@ def export_saved_notebook(notebook: str, out_dir: str, since: float = None) -> s
 # Command-line runner for headless stand-alone runs
 # ---------------------------------------------------------------------------
 
+def notebook_kernel_options(notebook: str, kernel: str = None, env: dict = None) -> list:
+    """nbconvert options choosing the kernel for a headless run.
+
+    With *kernel* given, that kernel is used. Otherwise a Python notebook runs in
+    the environment of the python running this module (``sys.prefix``), whatever
+    kernel is saved in the notebook's metadata: the "python3" kernel, with this
+    environment's kernels put first on ``JUPYTER_PATH`` in *env* (otherwise a
+    "python3" registered in ~/.local/share/jupyter would be found first). So
+    ``<env>/bin/python -m src.standalone_html run ...`` needs no kernel set up.
+    This is what the framework does for notebook PODs
+    (``SubprocessRuntimePODWrapper.run_commands`` in ``src/environment_manager.py``).
+    Notebooks in other languages keep their saved kernel.
+    """
+    if kernel:
+        return [f'--ExecutePreprocessor.kernel_name={kernel}']
+    from src.environment_manager import SubprocessRuntimePODWrapper
+    if SubprocessRuntimePODWrapper._notebook_language(notebook) != 'python':
+        return []
+    if env is not None:
+        env['JUPYTER_PATH'] = os.pathsep.join(
+            p for p in (os.path.join(sys.prefix, 'share', 'jupyter'), env.get('JUPYTER_PATH')) if p)
+    return ['--ExecutePreprocessor.kernel_name=python3']
+
+
 def run_notebook(notebook: str, config: str, settings: str = None,
                  kernel: str = None) -> str:
     """Run a notebook POD stand-alone without Jupyter, writing the framework's
@@ -871,8 +895,7 @@ def run_notebook(notebook: str, config: str, settings: str = None,
     cmd = [sys.executable, '-m', 'nbconvert', '--to', 'html', '--execute', notebook,
            '--ExecutePreprocessor.timeout=-1',
            '--output-dir', run.pod_work_dir, '--output', stem + '_ipynb']
-    if kernel:
-        cmd.append(f'--ExecutePreprocessor.kernel_name={kernel}')
+    cmd += notebook_kernel_options(notebook, kernel, env)
     print("Running:", ' '.join(cmd))
     subprocess.run(cmd, cwd=pod_code_dir, env=env, check=True)
     if run.runtime_cfg.get('make_variab_tar', False):
@@ -892,7 +915,8 @@ def main(argv=None):
     r.add_argument('notebook', help='path of the POD notebook')
     r.add_argument('--config', '-f', required=True, help='runtime config (input_*.yml)')
     r.add_argument('--settings', help="POD settings file (default: the POD's settings.jsonc)")
-    r.add_argument('--kernel', help='Jupyter kernel name (default: the notebook\'s)')
+    r.add_argument('--kernel', help='Jupyter kernel name (default: the python3 kernel of '
+                                    'the environment of the python running this command)')
     a = p.parse_args(argv)
     if a.cmd == 'run':
         run_notebook(a.notebook, a.config, a.settings, a.kernel)
