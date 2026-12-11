@@ -198,12 +198,11 @@ interactive, headless and framework runs.
 Run settings (``input_*.yml``)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-An example is ``input_blocking_neale_nb.yml`` in the POD directory: a 2-year
+An example is ``blocking_notebook_example.yml`` in the POD directory: a 2-year
 test of the MDTF v4 timeslice case, with paths on NCAR GLADE to change for
 other systems. It is the usual MDTF runtime configuration: ``case_list`` (case name, convention,
 ``startdate``, ``enddate``, and optionally ``label``, the name shown in the
-figures, e.g. ``label: "cesm3-beta"``; default: the case name; stand-alone
-runs only, the framework does not pass it to the POD), ``DATA_CATALOG``, ``OBS_DATA_ROOT``,
+figures, e.g. ``label: "cesm3-beta"``; default: the case name), ``DATA_CATALOG``, ``OBS_DATA_ROOT``,
 ``WORK_DIR``, ``OUTPUT_DIR``, ``conda_root``, ``conda_env_root``,
 ``make_variab_tar``, ``overwrite``, etc. For a stand-alone run the case data
 are read from ``DATA_CATALOG`` with intake-esm, using the same query as the

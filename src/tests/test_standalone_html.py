@@ -29,7 +29,7 @@ What is NOT tested here
 - The science in the POD (the blocking indices): that is the POD's own code.
 - A full notebook run on real data: that needs model and observational data
   (on NCAR GLADE for the blocking POD) and is checked by hand with a headless
-  run, see ``diagnostics/blocking_neale_nb/input_blocking_neale_nb.yml``.
+  run, see ``diagnostics/blocking_neale_nb/blocking_notebook_example.yml``.
 - The look of the html pages and the figures on them. The tests only check
   that the template values and the case table are filled in
   (``TestOutputLayout``); the pages themselves are checked by eye after a
